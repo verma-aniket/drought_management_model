@@ -14,9 +14,8 @@ SRC_DIR = REPO_ROOT / "src"
 # Explicitly define relative subdirectories for data structures
 DATA_DIR = REPO_ROOT / "data"
 SYSTEM_DIR = DATA_DIR / "system"
+TEST_DIR = DATA_DIR / "test"
 WEATHER_DIR = DATA_DIR / "weather"
-WEATHER_MONTHLY_DIR = DATA_DIR / "weather_monthly"
-INDICATOR_DIR = DATA_DIR / "indicators"
 FLOW_DIR = DATA_DIR / "flows"
 DEMAND_DIR = DATA_DIR / "demands"
 RESULTS_DIR = REPO_ROOT / "results"
@@ -28,19 +27,19 @@ TEST_WEATHER_MONTHLY_FILE = "weather_monthly_test.csv"
 TEST_INDICATOR_FILE = "indicator_test.csv"
 TEST_FLOW_FILE = "flow_test.csv"
 TEST_DEMAND_FILE = "demand_test.csv"
-TEST_PARAM_FILE = "parameters.csv"
-TEST_PROFILE_FILE = "monthly_profiles.csv"
-TEST_BATHYM_FILE = "stage_storage_area.csv"
-TEST_HYDRO_TYPE_FILE = "hydro_types.csv"
-TEST_ENV_FLOWS_FILE = "reservoir_env_flows.csv"
-TEST_SPI_FILE = "spi_params.csv"
+TEST_PARAM_FILE = "parameters_test.csv"
+TEST_PROFILE_FILE = "monthly_profiles_test.csv"
+TEST_BATHYM_FILE = "stage_storage_area_test.csv"
+TEST_HYDRO_TYPE_FILE = "hydro_types_test.csv"
+TEST_ENV_FLOWS_FILE = "reservoir_env_flows_test.csv"
+TEST_SPI_FILE = "spi_params_test.csv"
 
 def initialize_directories():
     """
     Safely build the required workspace directories on the local machine 
     if they do not already exist when a simulation is executed.
     """
-    directories = [DATA_DIR, SYSTEM_DIR, WEATHER_DIR, WEATHER_MONTHLY_DIR, INDICATOR_DIR, FLOW_DIR, DEMAND_DIR, RESULTS_DIR]
+    directories = [DATA_DIR, SYSTEM_DIR, TEST_DIR, WEATHER_DIR, FLOW_DIR, DEMAND_DIR, RESULTS_DIR]
     for directory in directories:
         directory.mkdir(parents=True, exist_ok=True)
 
@@ -51,9 +50,8 @@ if __name__ == "__main__":
     print(f"Source Directory: {SRC_DIR}")
     print(f"Data Directory: {DATA_DIR}")
     print(f"System Directory: {SYSTEM_DIR}")
+    print(f"Test Data Directory: {TEST_DIR}")
     print(f"Weather Directory: {WEATHER_DIR}")
-    print(f"Monthly Weather Directory: {WEATHER_MONTHLY_DIR}")
-    print(f"Indicator Directory: {INDICATOR_DIR}")
     print(f"Flow Directory: {FLOW_DIR}")
     print(f"Results Directory: {RESULTS_DIR}")
     print("\n[+] Verifying and creating workspace folders...")

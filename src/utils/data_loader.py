@@ -12,12 +12,7 @@ class DataLoader:
         Initializes the data pipeline manager using the path definitions in config.py
         """
         # Initialize directories
-        self.system_dir = config.SYSTEM_DIR
-        self.weather_dir = config.WEATHER_DIR
-        self.weather_monthly_dir = config.WEATHER_MONTHLY_DIR
-        self.indicator_dir = config.INDICATOR_DIR
-        self.flow_dir = config.FLOW_DIR
-        self.demand_dir = config.DEMAND_DIR
+        self.test_dir = config.TEST_DIR
 
         # Initialize test file names
         self.test_date_file = config.TEST_DATE_FILE
@@ -32,12 +27,12 @@ class DataLoader:
         self.test_profiles_file = config.TEST_PROFILE_FILE
         self.test_spi_file = config.TEST_SPI_FILE
 
-    def load_dates(self, filename: str) -> pd.DataFrame:
+    def load_dates(self, folder_path: Path, filename: str) -> pd.DataFrame:
         """
         Loads a daily time-series file (weather or flows), 
         combines year-month-day columns into a pandas DatetimeIndex and ensures chronological sorting.
         """
-        file_path = self.system_dir / filename
+        file_path = folder_path / filename
         if not file_path.exists():
             raise FileNotFoundError(f"Dates data not found: {file_path}")
             
@@ -59,7 +54,7 @@ class DataLoader:
 
         return df
 
-    def load_daily_timeseries(self, folder_path: Path, filename: str, required_length: int, cols: list = None) -> pd.DataFrame:
+    def load_daily_timeseries(self, folder_path: Path, filename: str, date_df: pd.DataFrame, cols: list = None) -> pd.DataFrame:
         """
         Loads a daily time-series file (weather or flows), 
         combines year-month-day columns into a pandas DatetimeIndex and ensures chronological sorting.
@@ -75,45 +70,52 @@ class DataLoader:
         else:
             df = pd.read_csv(file_path, usecols=cols)
         
-        if len(df) != required_length:
-            raise KeyError(f"CRITICAL: {filename} must be aligned with the dates input data.")
-        
-        # required_date_cols = ['year', 'month', 'day']
-        # if not all(col in df.columns for col in required_date_cols):
-        #     raise KeyError(f"CRITICAL: {filename} must contain 'year', 'month', and 'day' columns")
+        required_date_cols = ['year', 'month', 'day']
+        if not all(col in df.columns for col in required_date_cols):
+            raise KeyError(f"CRITICAL: {filename} must contain 'year', 'month', and 'day' columns")
             
-        # # Combine and set unified datetime index
-        # df['date'] = pd.to_datetime(df[required_date_cols])
-        # df = df.set_index('date').sort_index()
+        # Combine and set unified datetime index
+        df['date'] = pd.to_datetime(df[required_date_cols])
+        df.sort_values(by='date', inplace=True)
 
-        # # add an index column (to be used for accessing values from turbidity vector)
-        # df['t'] = range(len(df)) 
-        # df['t'] = df['t'].astype(int)
+        # subset data to be aligned with date dataframe
+        df = df[(df['date'] >= date_df.index[0]) & (df['date'] <= date_df.index[-1])]
+
+        # ensure there is enough data
+        if len(df) != len(date_df):
+            raise KeyError(f"CRITICAL: {filename} must be aligned with the dates input data.")
+
+        # drop unneeded columns and reset index
+        df.drop(columns=["year", "month", "day", "date"], inplace=True)
+        df.reset_index(inplace=True, drop=True)
 
         return df
 
-    def load_monthly_data(self, folder_path: Path, filename: str, cols: list = None) -> pd.DataFrame:
+    def load_monthly_data(self, folder_path: Path, filename: str, date_df: pd.DataFrame, cols: list = None, offset: int = None) -> pd.DataFrame:
         """
-        Loads a monthly demand projection, 
+        Loads a monthly demand projection or indicator series, 
         combines year-month columns into a pandas DatetimeIndex and ensures chronological sorting.
         """
         file_path = folder_path / filename
         if not file_path.exists():
-            raise FileNotFoundError(f"Demand projections not found: {file_path}")
-            
-        # print(f"[-] Parsing monthly demand projections from: {file_path.name}")
+            raise FileNotFoundError(f"Monthly data not found: {file_path}")
+
+        # check columns before loading in data
+        file_cols = pd.read_csv(file_path, nrows=0).columns.tolist()
+        required_date_cols = ['year', 'month']
+        file_cols = [col.lower() if col.lower() in required_date_cols else col for col in file_cols]  # lower all date columns
+        if not all(col in file_cols for col in required_date_cols):
+            raise KeyError(f"CRITICAL: {filename} must contain 'year' and 'month' columns")
+        if cols is not None:
+            if not all(col in file_cols for col in cols):
+                        raise KeyError(f"CRITICAL: {filename} must contain all columns specified in cols")
+        
+        # safely read data
         if cols is None:
             df = pd.read_csv(file_path)
         else:
-            df = pd.read_csv(file_path, usecols=cols)
+            df = pd.read_csv(file_path, usecols=list(set((required_date_cols + cols))))
 
-        # lower all column name characters
-        required_date_cols = ['year', 'month']
-        df.columns = [col.lower() if col.lower() in required_date_cols else col for col in df.columns] 
-        
-        if not all(col in df.columns for col in required_date_cols):
-            raise KeyError(f"CRITICAL: {filename} must contain 'year' and 'month' columns")
-        
         # Create a temporary series representing the 1st day of that year-month
         # This converts integers/strings into a standard "YYYY-MM-01" format
         date_strings = df['year'].astype(str) + '-' + df['month'].astype(str).str.zfill(2) + '-01'
@@ -121,15 +123,24 @@ class DataLoader:
         # Combine and set unified datetime index
         df['date'] = pd.to_datetime(date_strings)
         df = df.set_index('date').sort_index().reset_index(drop=False)
+
+        # subset data to be aligned with date dataframe
+        start_date = pd.to_datetime(f"{date_df.index[0].year}-{date_df.index[0].month}-01")
+        end_date = pd.to_datetime(f"{date_df.index[-1].year}-{date_df.index[-1].month}-01")
+        if offset is not None:
+            start_date = start_date - pd.DateOffset(months=offset)
+            end_date = end_date - pd.DateOffset(months=offset)
+        df = df[(df['date'] >= start_date) & (df['date'] <= end_date)]
+        df = df.reset_index(drop=True)
         
         return df
 
-    def load_flat_parameters(self, filename: str = "parameters.csv") -> dict:
+    def load_flat_parameters(self, folder_path: Path, filename: str = "parameters.csv") -> dict:
         """
         Reads a 4-column flat parameter file (key, value, units, description).
         Maps 'key' to 'value' into a dictionary, ignoring metadata columns.
         """
-        file_path = self.system_dir / filename
+        file_path = folder_path / filename
         if not file_path.exists():
             raise FileNotFoundError(f"Parameter file not found: {file_path}")
             
@@ -142,7 +153,7 @@ class DataLoader:
         
         return dict(zip(df[key_col].astype(str).str.strip(), df[val_col]))
 
-    def load_stage_storage_area(self, filename: str = "stage_storage_area.csv") -> pd.DataFrame:
+    def load_stage_storage_area(self, folder_path: Path, filename: str = "stage_storage_area.csv") -> pd.DataFrame:
         """
         Loads the reservoir bathymetry matrix mapping stage_ft_NCDD, storage_MG, and area_acre.
         Returns a sorted DataFrame used for linear interpolation down the line.
@@ -150,7 +161,7 @@ class DataLoader:
         1. NCDD = Newell Creek Dam Datum, is a highly localized historical reference system used in Santa Cruz
         2. NAVD88 = North American Vertical Datum of 1988, is the broader, modern standard used across the US
         """
-        file_path = self.system_dir / filename
+        file_path = folder_path / filename
         if not file_path.exists():
             raise FileNotFoundError(f"Bathymetry file not found: {file_path}")
             
@@ -162,12 +173,12 @@ class DataLoader:
             df = df.sort_values(by='storage_MG').reset_index(drop=True)
         return df
 
-    def load_monthly_profiles(self, filename: str = "monthly_profiles.csv") -> dict:
+    def load_monthly_profiles(self, folder_path: Path, filename: str = "monthly_profiles.csv") -> dict:
         """
         Parses a profile file containing columns: key, jan, feb, ..., dec, units, description.
         Transforms it into a nested lookup dictionary: { 'key': { 1: jan_val, 2: feb_val, ... } }
         """
-        file_path = self.system_dir / filename
+        file_path = folder_path / filename
         if not file_path.exists():
             raise FileNotFoundError(f"Monthly profiles file not found: {file_path}")
             
@@ -185,13 +196,13 @@ class DataLoader:
             
         return profiles_dict
     
-    def load_hydro_types(self, filename: str = "hydro_types.csv") -> dict:
+    def load_hydro_types(self, folder_path: Path, filename: str = "hydro_types.csv") -> dict:
         """
         Loads the water-year cumulative volume thresholds table.
         Converts text months (oct, nov, etc.) into integer month keys (10, 11, etc.)
         and maps them to a dictionary of thresholds for rapid execution lookups.
         """
-        file_path = self.system_dir / filename
+        file_path = folder_path / filename
         if not file_path.exists():
             raise FileNotFoundError(f"Hydrologic type file not found: {file_path}")
             
@@ -223,13 +234,13 @@ class DataLoader:
             
         return hydro_dict
     
-    def load_env_flows(self, filename: str = "reservoir_env_flows.csv") -> dict:
+    def load_env_flows(self, folder_path: Path, filename: str = "reservoir_env_flows.csv") -> dict:
         """
         Loads the LL reservoir environmental spill minimum flows table.
         Converts text months (jan, feb, etc.) into integer month keys (1, 2, etc.)
         and maps them to a dictionary of threshold, low_flow, and high_flow for rapid execution lookups.
         """
-        file_path = self.system_dir / filename
+        file_path = folder_path / filename
         if not file_path.exists():
             raise FileNotFoundError(f"Minimum environmental spills file not found: {file_path}")
             
@@ -261,11 +272,11 @@ class DataLoader:
             
         return env_flow_dict
 
-    def load_indicator_params(self, filename: str = "spi_params.csv", cols: list = ['a', 'scale', 'q']) -> pd.DataFrame:
+    def load_indicator_params(self, folder_path: Path, filename: str = "spi_params.csv", cols: list = ['a', 'scale', 'q']) -> pd.DataFrame:
         """
         Loads monthly indicator parameters (i.e., SPI, SRI, etc.)
         """
-        file_path = self.indicator_dir / filename
+        file_path = folder_path / filename
         if not file_path.exists():
             raise FileNotFoundError(f"Indicator file not found: {file_path}")
 
@@ -311,18 +322,18 @@ if __name__ == "__main__":
     
     # 2. Run sequential extraction loop for all input data files
     try:
-        dates_df = loader.load_dates(loader.test_date_file)
+        dates_df = loader.load_dates(loader.test_dir, loader.test_date_file)
         num_days = len(dates_df)
-        weather_df = loader.load_daily_timeseries(loader.weather_dir, loader.test_weather_file, num_days, cols=['precip_mm', 'evap_mm'])
-        monthly_weather_df = loader.load_monthly_data(loader.weather_monthly_dir, loader.test_weather_monthly_file)
-        flows_df   = loader.load_daily_timeseries(loader.flow_dir, loader.test_flow_file, num_days)
-        demand_df  = loader.load_monthly_data(loader.demand_dir, loader.test_demand_file)
-        params = loader.load_flat_parameters(loader.test_parameters_file)
-        bathymetry  = loader.load_stage_storage_area(loader.test_bathymetry_file)
-        profiles    = loader.load_monthly_profiles(loader.test_profiles_file)
-        hydro_types = loader.load_hydro_types(loader.test_hydro_types_file)
-        env_flows = loader.load_env_flows(loader.test_env_flows_file)
-        spi_params = loader.load_indicator_params(loader.test_spi_file, cols=['a', 'scale', 'q'])
+        weather_df = loader.load_daily_timeseries(loader.test_dir, loader.test_weather_file, num_days, cols=['precip_mm', 'evap_mm'])
+        monthly_weather_df = loader.load_monthly_data(loader.test_dir, loader.test_weather_monthly_file)
+        flows_df   = loader.load_daily_timeseries(loader.test_dir, loader.test_flow_file, num_days)
+        demand_df  = loader.load_monthly_data(loader.test_dir, loader.test_demand_file)
+        params = loader.load_flat_parameters(loader.test_dir, loader.test_parameters_file)
+        bathymetry  = loader.load_stage_storage_area(loader.test_dir, loader.test_bathymetry_file)
+        profiles    = loader.load_monthly_profiles(loader.test_dir, loader.test_profiles_file)
+        hydro_types = loader.load_hydro_types(loader.test_dir, loader.test_hydro_types_file)
+        env_flows = loader.load_env_flows(loader.test_dir, loader.test_env_flows_file)
+        spi_params = loader.load_indicator_params(loader.test_dir, loader.test_spi_file, cols=['a', 'scale', 'q'])
 
         print("\n" + "="*50)
         print("ALL FILE ASSETS SUCCESSFULLY VERIFIED AND PARSED!")
