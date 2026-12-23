@@ -1620,11 +1620,8 @@ class WaterBalanceModel:
                 "base_demand_MGD": np.zeros(num_days),
                 "eff_base_demand_MGD": np.zeros(num_days),
                 "active_demand_MGD": np.zeros(num_days),
-                "unmet_urban_demand": np.zeros(num_days),
-                "base_revenue": np.zeros(num_days),
-                "curtail_revenue": np.zeros(num_days),
+                "demand_deficit": np.zeros(num_days),
                 "curtailment_cost": np.zeros(num_days),
-                "curtailment_check": np.zeros(num_days),
             }
         elif results == "forecast":
             outputs = {
@@ -1634,9 +1631,6 @@ class WaterBalanceModel:
             }
         else:
             unmet_demand = np.zeros(num_days)   # tracks daily unmet urban demand
-            base_demand = np.zeros(num_days)    # tracks base daily demand
-            eff_demand = np.zeros(num_days)     # tracks effective daily demand
-            act_demand = np.zeros(num_days)     # tracks active daily demand
             curt_cost = np.zeros(num_days)      # tracks daily curtailment cost
         
         # Run Water Balance Simulation
@@ -1848,17 +1842,14 @@ class WaterBalanceModel:
                 outputs["base_demand_MGD"][t] = self.get_daily_demand(self.demand_base[current_month_idx], year, month)
                 outputs["eff_base_demand_MGD"][t] = self.get_daily_demand(self.demand_eff_base[current_month_idx], year, month)
                 outputs["active_demand_MGD"][t] = d_urban_daily
-                outputs["unmet_urban_demand"][t] = unmet_urban_demand
+                outputs["demand_deficit"][t] = unmet_urban_demand + unmet_farm
                 outputs["curtailment_cost"][t] = curtailment_cost
             elif results == "forecast":
                 outputs["bt_accum_flow"][t] = self.bt_nat_accum
                 outputs["hydro_type"][t] = self.hydro_block
                 outputs["deficit_status"][t] = 1 if self.deficit_status else 0
             else:
-                unmet_demand[t] = unmet_urban_demand
-                base_demand[t] = d_urban_daily_base
-                eff_demand[t] = d_urban_daily_eff_base
-                act_demand[t] = d_urban_daily
+                unmet_demand[t] = unmet_urban_demand + unmet_farm
                 curt_cost[t] = curtailment_cost
                
         # =========================================================================
@@ -1887,4 +1878,4 @@ class WaterBalanceModel:
             # curtailment cost
             curtail_cost = np.sum(curt_cost)
 
-            return (deficit_cost,curtail_cost)
+            return deficit_cost + curtail_cost
